@@ -8,7 +8,7 @@ from urllib.request import Request, urlopen
 from flask import abort, flash, g, redirect, render_template, request, url_for
 
 SOURCES = (
-    ("Éduscol / Édubase", "éducation physique et sportive EPS programmes ressources actualités", ("eduscol.education.fr",)),
+    ("Éduscol / Édubase", "éducation physique et sportive EPS programmes ressources actualités", ("eduscol.education.fr", "eduscol.education.gouv.fr")),
     ("DIEC / Bulletin académique", "EPS examens épreuves certificatives DIEC session calendrier Aix Marseille", ("ac-aix-marseille.fr",)),
     ("Bulletin officiel / Ministère", "éducation physique et sportive EPS programmes examens sécurité bulletin officiel", ("education.gouv.fr",)),
     ("Légifrance", "éducation physique et sportive EPS arrêté décret examens enseignement", ("legifrance.gouv.fr",)),
@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS veille_eps (
     url TEXT PRIMARY KEY, source TEXT NOT NULL, title TEXT NOT NULL,
     excerpt TEXT NOT NULL, discovered TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS veille_eps_budget (month TEXT PRIMARY KEY, attempts INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS veille_eps_status (
     source TEXT PRIMARY KEY, checked TEXT NOT NULL, state TEXT NOT NULL
 );
@@ -45,6 +46,7 @@ def refresh(db):
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     # Une tentative par source et par jour (y compris les échecs).
     day = stamp[:10]
+    month = day[:7]
     count, errors, skipped = 0, 0, 0
     for source, query, domains in SOURCES:
         with db:
@@ -53,10 +55,15 @@ def refresh(db):
             if row and row[0][:10] == day:
                 skipped += 1
                 continue
+            used = db.execute("SELECT attempts FROM veille_eps_budget WHERE month=?", (month,)).fetchone()
+            if used and used[0] >= 250:
+                skipped += 1
+                continue
+            db.execute("INSERT INTO veille_eps_budget VALUES(?,1) ON CONFLICT(month) DO UPDATE SET attempts=attempts+1", (month,))
             db.execute("INSERT INTO veille_eps_status VALUES(?,?,?) ON CONFLICT(source) DO UPDATE SET checked=excluded.checked,state=excluded.state",
                        (source, stamp, "Recherche en cours ou interrompue"))
         try:
-            payload = json.dumps({"query": query, "search_depth": "basic", "days": 30,
+            payload = json.dumps({"query": query, "search_depth": "basic", "auto_parameters": False,
                                   "time_range": "month", "max_results": 8,
                                   "include_domains": list(domains), "include_answer": False}).encode()
             req = Request("https://api.tavily.com/search", data=payload,
@@ -101,4 +108,6 @@ def page():
     source = request.args.get("source", "")
     rows = g.db.execute("SELECT * FROM veille_eps WHERE hidden=0 AND (?='' OR source=?) ORDER BY discovered DESC, title LIMIT 200", (source, source)).fetchall()
     status = g.db.execute("SELECT * FROM veille_eps_status ORDER BY source").fetchall()
-    return render_template("veille_eps.html", rows=rows, status=status, sources=SOURCES, source=source)
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+    usage = g.db.execute("SELECT attempts FROM veille_eps_budget WHERE month=?", (month,)).fetchone()
+    return render_template("veille_eps.html", rows=rows, status=status, sources=SOURCES, source=source, usage=usage[0] if usage else 0)
