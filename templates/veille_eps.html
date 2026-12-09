@@ -3,18 +3,18 @@
 {% block content %}
 <div class="hero tone-bleu"><div><p class="eyebrow">VEILLE INSTITUTIONNELLE</p><h1>Veille EPS</h1><p>Éduscol, examens DIEC, bulletin officiel, textes réglementaires et sport scolaire.</p></div></div>
 <section class="panel">
-<p>Résultats de recherche sur des domaines institutionnels. Les extraits sont fournis par le moteur de recherche : vérifiez le texte original, sa date et son champ d’application avant utilisation.</p>
+<p>Résultats de recherche sur des domaines institutionnels. Les extraits sont fournis par le moteur de recherche : vérifiez le texte original et son champ d’application avant utilisation. Seules les publications datées sont affichées.</p>
 {% if g.user.admin %}<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button name="action" value="refresh">Actualiser la veille</button></form>{% endif %}
-<form method="get" class="actions"><label>Source <select name="source"><option value="">Toutes les sources</option>{% for label, query, domains in sources %}<option value="{{ label }}" {% if source==label %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label><button>Filtrer</button></form>
+<form method="get" class="actions"><label>Période <select name="period"><option value="recent" {% if not history %}selected{% endif %}>Derniers 7 jours</option><option value="history" {% if history %}selected{% endif %}>Historique</option></select></label><label>Source <select name="source"><option value="">Toutes les sources</option>{% for label, query, domains in sources %}<option value="{{ label }}" {% if source==label %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label><button>Filtrer</button></form>
 <details><summary>État des sources et dernières recherches</summary>{% for item in status %}<p>{{ item.source }} — {{ item.checked }} (UTC) — {{ item.state }}</p>{% else %}<p>Aucune recherche enregistrée.</p>{% endfor %}</details>
 </section>
 <section class="panel" aria-label="Articles de veille">
 <p class="subtle">{{ rows|length }} article(s) affiché(s). Cliquez sur un titre pour ouvrir ou refermer son contenu.</p>
 {% for item in rows %}
 <details class="veille-article" style="border-top:1px solid var(--border);padding:.55rem .1rem">
-<summary style="cursor:pointer;font-weight:600;overflow-wrap:anywhere">{{ item.title }}</summary>
+<summary style="cursor:pointer;font-weight:600;overflow-wrap:anywhere">{{ item.published[8:10] }}/{{ item.published[5:7] }}/{{ item.published[:4] }} — {{ item.title }}</summary>
 <div style="padding:.45rem 0 .45rem 1rem">
-<p class="eyebrow">{{ item.source }} · Repéré le {{ item.discovered[:10] }}</p>
+<p class="eyebrow">{{ item.source }} · Publié le {{ item.published[8:10] }}/{{ item.published[5:7] }}/{{ item.published[:4] }}</p>
 <p>{{ item.excerpt }}</p>
 <div class="actions"><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">Consulter la source officielle</a>
 {% if g.user.admin %}<details><summary>Retirer</summary><form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="url" value="{{ item.url }}"><button class="danger" name="action" value="hide">Confirmer le retrait</button></form></details>{% endif %}</div>
