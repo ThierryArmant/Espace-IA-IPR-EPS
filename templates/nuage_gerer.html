@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hero tone-bleu"><div><p class="eyebrow">GESTION NUAGE</p><h1>{{ name }}</h1></div>
+<a class="button secondary" href="{{ url_for('folder', node_id=node.id) }}">Retour au dossier</a></div>
+<section class="panel">
+<p>Ces opérations modifient le fichier original dans Nuage pour tous les collègues.</p>
+<form method="post" action="{{ url_for('miroir.manage_file',node_id=node.id,nom=name) }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="renommer">
+<label>Nouveau nom (extension comprise) <input name="new_name" value="{{ name }}" required maxlength="180"></label><button>Renommer</button></form>
+{% if destinations %}
+<form method="post" action="{{ url_for('miroir.manage_file',node_id=node.id,nom=name) }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="deplacer">
+<label>Dossier de destination <select name="destination" required>{% for id,label in destinations %}<option value="{{ id }}">{{ label }}</option>{% endfor %}</select></label><button>Déplacer</button></form>
+{% endif %}
+<details><summary class="delete-action">Supprimer dans Nuage</summary>
+<form method="post" action="{{ url_for('miroir.manage_file',node_id=node.id,nom=name) }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="supprimer">
+<p>Le fichier original sera supprimé pour tous les utilisateurs.</p>
+<label><input type="checkbox" name="confirm" value="yes" required> Je confirme la suppression de {{ name }} dans Nuage.</label>
+<button class="danger">Supprimer le fichier</button></form></details>
+</section>
+{% endblock %}
