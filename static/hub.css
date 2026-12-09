@@ -487,3 +487,13 @@ th.col-retrait { font-size: .75rem; }
 .grimpeur.depuis-connectes.descendu > .grimpeur-bulle { transform: translateY(0); }
 .grimpeur-salon { font-weight: 700; color: #2d2350; margin-top: .5rem; }
 .grimpeur-extrait { font-size: .74rem; color: #3d4654; padding-inline-start: .6rem; border-inline-start: 3px solid #ebe6f9; margin-top: .2rem; }
+
+/* Aides contextuelles des modules : navigation et page ouverte. */
+.rail-entree { position: relative; min-width: 0; }
+.rail-entree > a { padding-inline: 1.15rem; }
+.rail-entree > .help-trigger { position: absolute; top: .2rem; right: .15rem; width: 1.15rem; height: 1.15rem; min-width: 0; padding: 0; font-size: .72rem; }
+.rail-entree > .help-trigger span { font-size: .72rem; }
+.aide-page-contextuelle { display: flex; justify-content: flex-end; margin-bottom: .35rem; }
+@media (max-width: 800px) {
+  .rail-entree > a { padding-right: 1.45rem; }
+}
