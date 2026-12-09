@@ -17,10 +17,6 @@
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="creer">
 <label>Nouveau groupe <input name="name" maxlength="80" required placeholder="Par exemple « Formateurs APSA »"></label>
 <button>Créer</button></form></section>
-{% if individual_rules %}<section class="card notice-ancien"><p><strong>{{ individual_rules }} accès individuel(s)</strong> viennent de l’ancien tableau (réglés personne par personne). Ils donnent encore des accès en dehors des groupes.</p>
-<p class="subtle">Ouvrez d’abord les dossiers à vos groupes ci-dessous, puis supprimez ces accès individuels : seuls les groupes compteront.</p>
-<form method="post" action="{{ url_for('autorisations.clear_individual_rules') }}" class="vider-individuels"><input type="hidden" name="csrf" value="{{ csrf }}">
-<button class="danger">Supprimer les {{ individual_rules }} accès individuels</button></form></section>{% endif %}
 {% if not group_rows %}<p class="empty">Aucun groupe pour l’instant : créez le premier ci-dessus.</p>{% endif %}
 {% if group_rows %}<details class="panel tableau-affectations" id="tableau" {% if request.args.get('tableau') %}open{% endif %}>
 <summary><strong>▦ Tableau des affectations</strong> <span class="subtle">affecter aux groupes ou supprimer définitivement</span></summary>
