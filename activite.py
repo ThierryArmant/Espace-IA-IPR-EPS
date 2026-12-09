@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS nuage_folder_seen (
 );
 """
 LABELS = {
+    "supprimer": ("×", "supprimé"),
+    "renommer": ("✎", "renommé"),
+    "deplacer": ("→", "déplacé"),
     "depot": ("📄", "déposé"),
     "creation": ("✚", "créé"),
     "lien": ("🔗", "ajouté (lien)"),
