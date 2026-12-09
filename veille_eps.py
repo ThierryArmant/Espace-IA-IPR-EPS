@@ -5,7 +5,7 @@ import re
 import unicodedata
 from html.parser import HTMLParser
 from urllib.parse import urljoin
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date, timedelta
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS veille_eps (
     url TEXT PRIMARY KEY, source TEXT NOT NULL, title TEXT NOT NULL,
     excerpt TEXT NOT NULL, discovered TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS veille_eps_dates (url TEXT PRIMARY KEY, published TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS veille_eps_budget (month TEXT PRIMARY KEY, attempts INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS veille_eps_status (
     source TEXT PRIMARY KEY, checked TEXT NOT NULL, state TEXT NOT NULL
@@ -92,6 +93,68 @@ def read_links(url, domains):
     return [(urljoin(url, href), title) for href, title in parser.links if title and allowed_url(urljoin(url, href), domains)]
 
 
+
+MONTHS = {m: i for i, m in enumerate(("janvier","fevrier","mars","avril","mai","juin","juillet","aout","septembre","octobre","novembre","decembre"), 1)}
+
+
+def publication_date(value):
+    value = normalized(str(value or "").strip())
+    try:
+        if re.match(r"^\d{4}-\d{2}-\d{2}(?:$|T|t| )", value):
+            return date.fromisoformat(value[:10])
+        match = re.search(r"\b(\d{1,2})(?:er)?\s+(" + "|".join(MONTHS) + r")\s+(\d{4})\b", value)
+        if match:
+            return date(int(match[3]), MONTHS[match[2]], int(match[1]))
+        match = re.search(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", value)
+        if match:
+            return date(int(match[3]), int(match[2]), int(match[1]))
+    except ValueError:
+        pass
+    return None
+
+
+class PublishedMeta(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.values = []
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "meta" and (a.get("property") or a.get("name") or a.get("itemprop")) in (
+            "article:published_time", "datePublished", "DC.date.issued", "dcterms.issued", "publication_date"):
+            self.values.append(a.get("content"))
+
+
+def official_date(url, domains):
+    try:
+        req = Request(url, headers={"User-Agent": "Veille-EPS/1.0"})
+        with urlopen(req, timeout=6) as response:
+            if not allowed_url(response.geturl(), domains):
+                return None
+            if "html" not in response.headers.get("Content-Type", "").lower():
+                return None
+            raw = response.read(1500000).decode("utf-8", errors="replace")
+        parser = PublishedMeta()
+        parser.feed(raw)
+        for value in parser.values + re.findall(r'"datePublished"\s*:\s*"([^"]+)"', raw):
+            day = publication_date(value)
+            if day:
+                return day
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def store_dated(db, url, source, title, excerpt, stamp, published):
+    today = date.fromisoformat(stamp[:10])
+    if not published or not today - timedelta(days=30) <= published <= today:
+        return 0
+    count = db.execute("INSERT OR IGNORE INTO veille_eps(url,source,title,excerpt,discovered) VALUES(?,?,?,?,?)",
+                       (url, source, title[:300], excerpt, stamp)).rowcount
+    db.execute("INSERT INTO veille_eps_dates VALUES(?,?) ON CONFLICT(url) DO UPDATE SET published=excluded.published",
+               (url, published.isoformat()))
+    return count
+
+
 def direct_bulletins(db, stamp):
     """Repère les sommaires publics sans crédit Tavily."""
     count = errors = 0
@@ -108,19 +171,22 @@ def direct_bulletins(db, stamp):
             if source.startswith("DIEC"):
                 for link, title in links:
                     if re.match(r"BA\s+n", title, re.I):
-                        candidates.append((link, title, "Sommaire officiel du bulletin académique. Ouvrir pour examiner les circulaires et notes de service."))
+                        candidates.append((link, title, "Sommaire officiel du bulletin académique. Ouvrir pour examiner les circulaires et notes de service.", publication_date(title)))
             else:
                 for link, title in links:
                     if re.match(r"Bulletin officiel n", title, re.I) and re.match(r"/bo/\d{4}/(?:Hebdo|Special)", urlsplit(link).path, re.I):
-                        candidates.append((link, title, "Sommaire officiel du BO. Ouvrir pour consulter les textes publiés."))
+                        published = publication_date(title) or official_date(link, domains)
+                        if not published or not date.fromisoformat(stamp[:10]) - timedelta(days=30) <= published <= date.fromisoformat(stamp[:10]):
+                            continue
+                        candidates.append((link, title, "Sommaire officiel du BO. Ouvrir pour consulter les textes publiés.", published))
                         for article, heading in read_links(link, domains):
                             if relevant(source, article, heading, "") and article != link:
-                                candidates.append((article, heading, title))
+                                candidates.append((article, heading, title, published))
             if not candidates:
                 raise ValueError("Aucun bulletin reconnu")
             with db:
-                for link, title, excerpt in candidates:
-                    count += db.execute("INSERT OR IGNORE INTO veille_eps(url,source,title,excerpt,discovered) VALUES(?,?,?,?,?)", (link, source, title[:300], excerpt, stamp)).rowcount
+                for link, title, excerpt, published in candidates:
+                    count += store_dated(db, link, source, title, excerpt, stamp, published)
         except (OSError, ValueError):
             errors += 1
     return count, errors
@@ -165,8 +231,8 @@ def refresh(db):
                     excerpt = str(item.get("content") or "").strip()[:1200]
                     if not url or not title or not excerpt or not relevant(source, url, title, excerpt):
                         continue
-                    count += db.execute("INSERT OR IGNORE INTO veille_eps(url,source,title,excerpt,discovered) VALUES(?,?,?,?,?)",
-                                        (url, source, title, excerpt, stamp)).rowcount
+                    published = official_date(url, domains)
+                    count += store_dated(db, url, source, title, excerpt, stamp, published)
                 db.execute("UPDATE veille_eps_status SET state=? WHERE source=?", ("Recherche terminée", source))
         except (OSError, ValueError, TypeError, KeyError):
             errors += 1
@@ -194,9 +260,14 @@ def page():
             abort(400)
         return redirect(url_for("ipr.module_page", module="publications"), code=303)
     source = request.args.get("source", "")
-    rows = g.db.execute("SELECT * FROM veille_eps WHERE hidden=0 AND (?='' OR source=?) ORDER BY discovered DESC, title LIMIT 200", (source, source)).fetchall()
+    history = request.args.get("period") == "history"
+    today = datetime.now(timezone.utc).date()
+    cutoff = (today - timedelta(days=7)).isoformat()
+    rows = g.db.execute("""SELECT v.*, d.published FROM veille_eps v JOIN veille_eps_dates d ON v.url=d.url
+        WHERE v.hidden=0 AND (?='' OR v.source=?) AND d.published<=? AND (? OR d.published>=?)
+        ORDER BY d.published DESC, v.title LIMIT 200""", (source, source, today.isoformat(), history, cutoff)).fetchall()
     rows = [r for r in rows if relevant(r["source"], r["url"], r["title"], r["excerpt"]) or (r["excerpt"].startswith("Sommaire officiel") and allowed_url(r["url"], next((d for s, _, d in SOURCES if s == r["source"]), ())))]
     status = g.db.execute("SELECT * FROM veille_eps_status ORDER BY source").fetchall()
     month = datetime.now(timezone.utc).strftime("%Y-%m")
     usage = g.db.execute("SELECT attempts FROM veille_eps_budget WHERE month=?", (month,)).fetchone()
-    return render_template("veille_eps.html", rows=rows, status=status, sources=SOURCES, source=source, usage=usage[0] if usage else 0)
+    return render_template("veille_eps.html", rows=rows, status=status, sources=SOURCES, source=source, history=history, usage=usage[0] if usage else 0)
