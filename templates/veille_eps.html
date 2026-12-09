@@ -3,7 +3,6 @@
 {% block content %}
 <div class="hero tone-bleu"><div><p class="eyebrow">VEILLE INSTITUTIONNELLE</p><h1>Veille EPS</h1><p>Éduscol, examens DIEC, bulletin officiel, textes réglementaires et sport scolaire.</p></div></div>
 <section class="panel">
-{% if g.user.admin %}<p><strong>Budget local du mois : {{ usage }} / 250 tentatives de recherche.</strong></p>{% endif %}
 <p>Résultats de recherche sur des domaines institutionnels. Les extraits sont fournis par le moteur de recherche : vérifiez le texte original, sa date et son champ d’application avant utilisation.</p>
 {% if g.user.admin %}<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button name="action" value="refresh">Actualiser la veille</button></form>{% endif %}
 <form method="get" class="actions"><label>Source <select name="source"><option value="">Toutes les sources</option>{% for label, query, domains in sources %}<option value="{{ label }}" {% if source==label %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label><button>Filtrer</button></form>
