@@ -1,11 +1,15 @@
 {% from "_help.html" import help_menu %}
+{% macro module_help(id, label, description) %}{% call help_menu(id, 'Aide : ' ~ label, label) %}<p>{{ description }}</p>{% endcall %}{% endmacro %}
+{% set aide_modules = {"evenements": "Indiquez votre participation aux événements ; si vous gérez le module, publiez une date, un lieu ou des informations utiles.","reunions": "Consultez la date, l’ordre du jour et le lien de réunion ; indiquez votre présence.","creneaux": "Choisissez un créneau disponible et réservez votre place. Les gestionnaires fixent les horaires et les capacités.","questionnaires": "Ouvrez un questionnaire, complétez les réponses et enregistrez-les. Les gestionnaires créent les questions et consultent les résultats.","marque-pages": "Ouvrez les liens utiles ; les gestionnaires ajoutent un titre et une adresse web.","publications": "Lisez les annonces et leurs pièces jointes. Les gestionnaires publient les informations utiles au groupe."} %}
+{% set aide_pages = {"folder": ("Documents", "Retrouvez vos dossiers autorisés, consultez ou déposez des fichiers selon vos droits."),"activite.page": ("Nouveautés", "Consultez les dépôts et modifications récents de vos collègues dans les dossiers accessibles."),"notifications.inbox": ("Notifications", "Lisez les mises à jour signalées par vos collègues et ouvrez les documents concernés."),"directory": ("Annuaire", "Retrouvez les membres. Les animateurs gèrent aussi les comptes et les invitations."),"autorisations.groups_page": ("Groupes et accès", "Vérifiez les membres des groupes. Si vous êtes habilité, affectez les personnes et choisissez les droits sur les dossiers, puis enregistrez."),"outils.guide": ("Aide", "Consultez le guide pour apprendre à utiliser les outils et les dossiers du Hub."),"messages": ("Demandes", "Choisissez un membre et préparez un courriel de demande, puis envoyez-le depuis votre messagerie."), "ipr.directory": ("Annuaire", "Retrouvez les coordonnées des membres du groupe.")} %}
+
 <!doctype html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Espace IA-IPR EPS{% endblock %}</title>
-<link rel="stylesheet" href="{{ url_for('static',filename='hub.css',v='messagerie-v22') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='hub.css',v='aide-modules-v23') }}">
 <script src="{{ url_for('static', filename='gaufre.js') }}?v=3" defer></script>
 {% if g.user %}<script src="{{ url_for('static', filename='messagerie.js') }}?v=10" defer></script>{% endif %}
 {% block scripts %}{% endblock %}
@@ -33,6 +37,15 @@
 {% block sidebar %}{% endblock %}
 <main class="main">
 {% for message in get_flashed_messages() %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
+{% if g.user %}
+{% set aide_page = aide_pages.get(request.endpoint) %}
+{% if request.endpoint == 'ipr.module_page' and request.view_args and request.view_args.get('module') in aide_modules %}
+{% set cle = request.view_args.get('module') %}
+<div class="aide-page-contextuelle">{{ module_help('aide-page-module', ipr_modules[cle][0], aide_modules[cle]) }}</div>
+{% elif aide_page %}
+<div class="aide-page-contextuelle">{{ module_help('aide-page-module', aide_page[0], aide_page[1]) }}</div>
+{% endif %}
+{% endif %}
 {% block content %}{% endblock %}
 </main>
 {% if g.user %}
@@ -46,21 +59,21 @@
   <p><strong>Aide</strong> : le guide de prise en main.{% if g.user.admin %} <strong>Demandes</strong> : préparer un courriel pour un membre.{% endif %}</p>
   <p>Survolez une entrée avec la souris pour un rappel rapide.</p>
   {% endcall %}</div>
-  <a class="rail-doc" href="{{ url_for('folder') }}" title="Tous vos dossiers et documents"><span aria-hidden="true">📁</span>Documents</a>
-  <a class="rail-mail" href="{{ url_for('activite.page') }}" title="Ce qui a été déposé ou modifié dans vos dossiers" {% if request.endpoint == 'activite.page' %}aria-current="page"{% endif %}><span aria-hidden="true">🔔</span>Nouveautés{% if nouveautes_non_lues %} <span class="pastille">{{ nouveautes_non_lues }}</span>{% endif %}</a>
+  <div class="rail-entree"><a class="rail-doc" href="{{ url_for('folder') }}" title="Tous vos dossiers et documents"><span aria-hidden="true">📁</span>Documents</a>{{ module_help('aide-rail-folder', 'Documents', aide_pages['folder'][1]) }}</div>
+  <div class="rail-entree"><a class="rail-mail" href="{{ url_for('activite.page') }}" title="Ce qui a été déposé ou modifié dans vos dossiers" {% if request.endpoint == 'activite.page' %}aria-current="page"{% endif %}><span aria-hidden="true">🔔</span>Nouveautés{% if nouveautes_non_lues %} <span class="pastille">{{ nouveautes_non_lues }}</span>{% endif %}</a>{{ module_help('aide-rail-activite-page', 'Nouveautés', aide_pages['activite.page'][1]) }}</div>
   {% if can_notify_documents %}
-  <a class="rail-mail" href="{{ url_for('notifications.inbox') }}" title="Les mises à jour de documents signalées par vos collègues"><span aria-hidden="true">📣</span>Notifications{% if notification_unread %} ({{ notification_unread }}){% endif %}</a>
+  <div class="rail-entree"><a class="rail-mail" href="{{ url_for('notifications.inbox') }}" title="Les mises à jour de documents signalées par vos collègues"><span aria-hidden="true">📣</span>Notifications{% if notification_unread %} ({{ notification_unread }}){% endif %}</a>{{ module_help('aide-rail-notifications-inbox', 'Notifications', aide_pages['notifications.inbox'][1]) }}</div>
   {% endif %}
   {% if ipr_visible %}
-  <a class="rail-team" href="{{ url_for('directory' if g.user.admin else 'ipr.directory') }}" title="{{ 'Comptes, invitations et groupes' if g.user.admin else 'Les adresses des membres du groupe' }}"><span aria-hidden="true">📇</span>Annuaire</a>
+  <div class="rail-entree"><a class="rail-team" href="{{ url_for('directory' if g.user.admin else 'ipr.directory') }}" title="{{ 'Comptes, invitations et groupes' if g.user.admin else 'Les adresses des membres du groupe' }}"><span aria-hidden="true">📇</span>Annuaire</a>{{ module_help('aide-rail-directory', 'Annuaire', aide_pages['directory'][1]) }}</div>
   {% for key, (label, icon, description) in ipr_modules.items() %}
-  <a class="rail-ipr" href="{{ url_for('ipr.module_page', module=key) }}" title="{{ description }}" {% if request.view_args and request.view_args.get('module') == key %}aria-current="page"{% endif %}><span aria-hidden="true">{{ icon }}</span>{{ label }}</a>
+  <div class="rail-entree"><a class="rail-ipr" href="{{ url_for('ipr.module_page', module=key) }}" title="{{ description }}" {% if request.view_args and request.view_args.get('module') == key %}aria-current="page"{% endif %}><span aria-hidden="true">{{ icon }}</span>{{ label }}</a>{{ module_help('aide-rail-' ~ key, label, aide_modules.get(key, description)) }}</div>
   {% endfor %}
   {% endif %}
-  <a class="rail-team" href="{{ url_for('autorisations.groups_page') }}" title="{{ 'Les groupes, leurs membres et les dossiers que chaque groupe peut ouvrir' if can_manage_access else 'Voir qui fait partie de quel groupe' }}" {% if request.endpoint == 'autorisations.groups_page' %}aria-current="page"{% endif %}><span aria-hidden="true">👥</span>{{ 'Groupes et accès' if can_manage_access else 'Groupes' }}</a>
-  <a class="rail-doc" href="{{ url_for('outils.guide') }}" title="Guide de prise en main" {% if request.endpoint == 'outils.guide' %}aria-current="page"{% endif %}><span aria-hidden="true">❓</span>Aide</a>
+  <div class="rail-entree"><a class="rail-team" href="{{ url_for('autorisations.groups_page') }}" title="{{ 'Les groupes, leurs membres et les dossiers que chaque groupe peut ouvrir' if can_manage_access else 'Voir qui fait partie de quel groupe' }}" {% if request.endpoint == 'autorisations.groups_page' %}aria-current="page"{% endif %}><span aria-hidden="true">👥</span>{{ 'Groupes et accès' if can_manage_access else 'Groupes' }}</a>{{ module_help('aide-rail-autorisations-groups_page', 'Groupes et accès', aide_pages['autorisations.groups_page'][1]) }}</div>
+  <div class="rail-entree"><a class="rail-doc" href="{{ url_for('outils.guide') }}" title="Guide de prise en main" {% if request.endpoint == 'outils.guide' %}aria-current="page"{% endif %}><span aria-hidden="true">❓</span>Aide</a>{{ module_help('aide-rail-outils-guide', 'Aide', aide_pages['outils.guide'][1]) }}</div>
   {% if g.user.admin %}
-  <a class="rail-mail" href="{{ url_for('messages') }}" title="Préparer un courriel pour un membre"><span aria-hidden="true">✉️</span>Demandes</a>
+  <div class="rail-entree"><a class="rail-mail" href="{{ url_for('messages') }}" title="Préparer un courriel pour un membre"><span aria-hidden="true">✉️</span>Demandes</a>{{ module_help('aide-rail-messages', 'Demandes', aide_pages['messages'][1]) }}</div>
   {% endif %}
 </nav>
 {% endif %}
