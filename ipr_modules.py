@@ -1,4 +1,5 @@
 """Shared tools scoped to one group in the Hub directory."""
+from veille_eps import page as veille_page
 import io
 import json
 from datetime import datetime
@@ -12,7 +13,7 @@ MODULES = {
     "creneaux": ("Créneaux", "🕒", "Proposer des créneaux et réserver les places disponibles."),
     "questionnaires": ("Questionnaires", "📝", "Poser des questions au groupe et consulter les réponses reçues."),
     "marque-pages": ("Marque-pages", "🔖", "Retrouver les liens utiles du groupe."),
-    "publications": ("Publications", "📢", "Partager les annonces et les informations du groupe."),
+    "publications": ("Veille EPS", "📰", "Suivre les nouveautés institutionnelles EPS."),
 }
 SCHEDULED = {"evenements", "reunions", "creneaux"}
 RSVP = {"evenements", "reunions"}
@@ -157,6 +158,8 @@ def register_ipr_modules(app):
             abort(404)
         if not has_access():
             abort(403)
+        if module == "publications" and not request.args.get("archives"):
+            return veille_page()
         scope = group_id()
         if scope is None:
             if request.method == "POST":
