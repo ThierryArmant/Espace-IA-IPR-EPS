@@ -9,8 +9,17 @@
 <form method="get" class="actions"><label>Source <select name="source"><option value="">Toutes les sources</option>{% for label, query, domains in sources %}<option value="{{ label }}" {% if source==label %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label><button>Filtrer</button></form>
 <details><summary>État des sources et dernières recherches</summary>{% for item in status %}<p>{{ item.source }} — {{ item.checked }} (UTC) — {{ item.state }}</p>{% else %}<p>Aucune recherche enregistrée.</p>{% endfor %}</details>
 </section>
+<section class="panel" aria-label="Articles de veille">
+<p class="subtle">{{ rows|length }} article(s) affiché(s). Cliquez sur un titre pour ouvrir ou refermer son contenu.</p>
 {% for item in rows %}
-<section class="card"><p class="eyebrow">{{ item.source }} · Repéré le {{ item.discovered[:10] }}</p><h2>{{ item.title }}</h2><p>{{ item.excerpt }}</p><div class="actions"><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">Consulter la source officielle</a>
-{% if g.user.admin %}<details><summary>Retirer</summary><form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="url" value="{{ item.url }}"><button class="danger" name="action" value="hide">Confirmer le retrait</button></form></details>{% endif %}</div></section>
+<details class="veille-article" style="border-top:1px solid var(--border);padding:.55rem .1rem">
+<summary style="cursor:pointer;font-weight:600;overflow-wrap:anywhere">{{ item.title }}</summary>
+<div style="padding:.45rem 0 .45rem 1rem">
+<p class="eyebrow">{{ item.source }} · Repéré le {{ item.discovered[:10] }}</p>
+<p>{{ item.excerpt }}</p>
+<div class="actions"><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">Consulter la source officielle</a>
+{% if g.user.admin %}<details><summary>Retirer</summary><form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="url" value="{{ item.url }}"><button class="danger" name="action" value="hide">Confirmer le retrait</button></form></details>{% endif %}</div>
+</div></details>
 {% else %}<p>Aucun résultat enregistré pour cette sélection.</p>{% endfor %}
+</section>
 {% endblock %}
