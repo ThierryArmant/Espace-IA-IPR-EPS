@@ -30,6 +30,7 @@ from discussion import SCHEMA as CHAT_SCHEMA, register_discussion, short_name, u
 from document_notifications import register_document_notifications
 from outils import SCHEMA as TOOLS_SCHEMA, register_tools
 from ipr_modules import group_id as ipr_group_id, register_ipr_modules
+from veille_eps import SCHEMA as VEILLE_SCHEMA, refresh as refresh_veille
 from login_code import CodeMailer, login_with_code, start_session
 from nuage_hub import register_nuage
 from nuage_miroir import register_mirror, synchronize
@@ -109,6 +110,7 @@ def create_app():
         db.executescript(TOOLS_SCHEMA)
         db.executescript(SETTINGS_SCHEMA)
         db.executescript(ACTIVITY_SCHEMA)
+        db.executescript(VEILLE_SCHEMA)
         db.executescript(CHAT_SCHEMA)
         upgrade_chat(db)
         db.execute("CREATE TABLE IF NOT EXISTS presence(user_id INTEGER PRIMARY KEY, seen INTEGER NOT NULL)")
@@ -174,6 +176,18 @@ def create_app():
         else:
             click.echo(f"HUB_NUAGE_APP_PASSWORD={password}")
             click.echo("Conservez ce mot de passe dans la configuration privée du serveur uniquement.")
+
+    @app.cli.command("veille-eps")
+    def veille_eps():
+        """Actualise les résultats institutionnels, sans dépasser le budget local."""
+        with closing(connect()) as db:
+            try:
+                n, errors, skipped = refresh_veille(db)
+            except ValueError as error:
+                raise click.ClickException(str(error)) from error
+        click.echo(f"{n} nouveaux résultats ; {errors} erreurs ; {skipped} recherches non lancées.")
+        if errors:
+            raise click.ClickException("Certaines sources n'ont pas répondu.")
 
     @app.cli.command("nuage-verifier")
     def nuage_check():
