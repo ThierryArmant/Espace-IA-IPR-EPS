@@ -378,6 +378,77 @@ def register_mirror(app, storage, *, allowed, lineage, rights, require_admin, vi
         flash(f"« {name} » a été créé. Cliquez sur « Modifier à plusieurs » pour l’ouvrir dans Collabora.")
         return redirect(url_for("folder", node_id=node_id))
 
+    @mirror.post("/dossier/<int:node_id>/fichier/gerer")
+    def manage_file(node_id):
+        require_admin()
+        _, path = folder_and_path(node_id, write)
+        name = requested_name()
+        action = request.form.get("action")
+        if action not in {"supprimer", "renommer", "deplacer"}:
+            abort(400)
+        target_id = node_id
+        target_path = path
+        new_name = name
+        if action == "supprimer":
+            if request.form.get("confirm") != "yes":
+                abort(400, "Confirmez la suppression dans Nuage.")
+        elif action == "renommer":
+            new_name = request.form.get("new_name", "").strip()
+            if not valid_name(new_name) or new_name == name:
+                flash("Nouveau nom invalide ou identique.")
+                return redirect(url_for("folder", node_id=node_id))
+        else:
+            target_id = request.form.get("destination", type=int)
+            if not target_id or target_id == node_id:
+                abort(400)
+            _, target_path = folder_and_path(target_id, write)
+            if not target_path or target_path[0] != path[0]:
+                abort(403, "Déplacement limité au même dossier principal.")
+        g.db.rollback()
+        try:
+            if storage.file_info((*path, name)) is None:
+                abort(404)
+            if action == "supprimer":
+                status = storage.delete((*path, name))
+                if status not in {200, 204}:
+                    raise StorageError(f"Suppression non confirmée par Nuage ({status}).")
+            else:
+                status = storage.move((*path, name), (*target_path, new_name))
+                if status not in {201, 204}:
+                    raise StorageError(f"Déplacement ou renommage non confirmé par Nuage ({status}).")
+        except StorageError as error:
+            flash(str(error))
+            return redirect(url_for("folder", node_id=node_id))
+        g.db.execute("DELETE FROM nuage_file_state WHERE folder_id=? AND name=?", (node_id, name))
+        record_activity(g.db, node_id, action, name, g.user["id"])
+        if action != "supprimer":
+            record_activity(g.db, target_id, "creation", new_name, g.user["id"], fresh=True)
+        g.db.commit()
+        flash("Opération confirmée par Nuage.")
+        return redirect(url_for("folder", node_id=node_id))
+
+    @mirror.get("/dossier/<int:node_id>/fichier/gerer")
+    def manage_form(node_id):
+        require_admin()
+        node, path = folder_and_path(node_id, write)
+        name = requested_name()
+        try:
+            if storage.file_info((*path, name)) is None:
+                abort(404)
+        except StorageError:
+            unavailable()
+        destinations = []
+        for candidate in g.nodes.values():
+            if candidate["kind"] != "folder" or candidate["id"] == node_id or candidate["parent"] is None:
+                continue
+            if not content_mask(candidate) & write:
+                continue
+            parts = folder_path(lineage(candidate))
+            if parts and parts[0] == path[0]:
+                destinations.append((candidate["id"], " / ".join(parts)))
+        return render_template("nuage_gerer.html", node=node, name=name,
+                               destinations=sorted(destinations, key=lambda x: x[1].casefold()))
+
     @mirror.post("/dossier/<int:node_id>/synchroniser")
     def sync(node_id):
         require_admin()
