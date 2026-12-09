@@ -1,6 +1,10 @@
 """Veille EPS : recherche institutionnelle, cache SQLite et lancement manuel/CLI."""
 import json
 import os
+import re
+import unicodedata
+from html.parser import HTMLParser
+from urllib.parse import urljoin
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request, urlopen
@@ -8,11 +12,11 @@ from urllib.request import Request, urlopen
 from flask import abort, flash, g, redirect, render_template, request, url_for
 
 SOURCES = (
-    ("Éduscol / Édubase", "éducation physique et sportive EPS programmes ressources actualités", ("eduscol.education.fr", "eduscol.education.gouv.fr")),
-    ("DIEC / Bulletin académique", "EPS examens épreuves certificatives DIEC session calendrier Aix Marseille", ("ac-aix-marseille.fr",)),
-    ("Bulletin officiel / Ministère", "éducation physique et sportive EPS programmes examens sécurité bulletin officiel", ("education.gouv.fr",)),
-    ("Légifrance", "éducation physique et sportive EPS arrêté décret examens enseignement", ("legifrance.gouv.fr",)),
-    ("UNSS", "sport scolaire UNSS actualités réglementation", ("unss.org",)),
+    ("DIEC / Bulletin académique", "bulletin académique Aix Marseille EPS épreuves certificatives examens sorties scolaires formation", ("bulacad.ac-aix-marseille.fr", "www.ac-aix-marseille.fr")),
+    ("Bulletin officiel / Ministère", "bulletin officiel éducation nationale EPS programmes examens sécurité sorties scolaires concours CAPEPS", ("www.education.gouv.fr",)),
+    ("Éduscol / Édubase", "EPS éducation physique sportive ressources programmes TraAM Édubase", ("eduscol.education.fr", "eduscol.education.gouv.fr", "edubase.eduscol.education.fr")),
+    ("Légifrance", "éducation physique sportive EPS enseignement examens arrêté décret sorties scolaires", ("legifrance.gouv.fr", "www.legifrance.gouv.fr")),
+    ("UNSS", "UNSS règlement fédéral circulaire nationale sport scolaire", ("unss.org", "www.unss.org")),
 )
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS veille_eps (
@@ -32,22 +36,106 @@ def allowed_url(value, domains):
         if p.scheme != "https" or p.username or p.password or p.port not in (None, 443):
             return None
         host = p.hostname or ""
-        if not any(host == d or host.endswith("." + d) for d in domains):
+        if host not in domains:
             return None
         return urlunsplit((p.scheme, p.netloc, p.path, p.query, ""))
     except (ValueError, TypeError):
         return None
 
 
+def normalized(value):
+    return "".join(ch for ch in unicodedata.normalize("NFD", value.lower()) if unicodedata.category(ch) != "Mn")
+
+
+TOPICS = re.compile(r"\beps\b|education physique|sport scolaire|\bunss\b|\bcapeps\b|sorties? scolaires?|voyages? scolaires?|responsabilite|securite des eleves|savoir.nager|aisance aquatique|inaptitude|certificati|baccalaureat|\bdnb\b|brevet national|diplome national du brevet|circulaire de rentree|concours de recrutement|traam|education inclusive|handicap|formation continue|mouvement national|protection fonctionnelle")
+
+
+def relevant(source, url, title, excerpt):
+    domains = next((domains for label, _, domains in SOURCES if label == source), ())
+    if not allowed_url(url, domains):
+        return False
+    p = urlsplit(url)
+    if source == "Bulletin officiel / Ministère" and not p.path.lower().startswith("/bo/"):
+        return False
+    if source == "DIEC / Bulletin académique" and p.hostname == "www.ac-aix-marseille.fr":
+        if not re.search(r"examens?|concours|bulletin-academique|certificati|education-physique|/eps(?:/|-|$)", p.path.lower()):
+            return False
+    if source == "UNSS" and not re.search(r"reglement|circulaire|statut|federation|federal|federale|national|organisation", normalized(title)):
+        return False
+    return bool(TOPICS.search(normalized(title)))
+
+
+class Links(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.links, self.href, self.parts = [], None, []
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self.href = dict(attrs).get("href")
+            self.parts = []
+    def handle_data(self, data):
+        if self.href:
+            self.parts.append(data)
+    def handle_endtag(self, tag):
+        if tag == "a" and self.href:
+            self.links.append((self.href, " ".join(" ".join(self.parts).split())))
+            self.href = None
+
+
+def read_links(url, domains):
+    req = Request(url, headers={"User-Agent": "Veille-EPS/1.0"})
+    with urlopen(req, timeout=12) as response:
+        if not allowed_url(response.geturl(), domains):
+            raise ValueError("Redirection hors source")
+        parser = Links()
+        parser.feed(response.read(3_000_000).decode("utf-8", errors="replace"))
+    return [(urljoin(url, href), title) for href, title in parser.links if title and allowed_url(urljoin(url, href), domains)]
+
+
+def direct_bulletins(db, stamp):
+    """Repère les sommaires publics sans crédit Tavily."""
+    count = errors = 0
+    sources = (
+        ("DIEC / Bulletin académique", "https://bulacad.ac-aix-marseille.fr/", ("bulacad.ac-aix-marseille.fr",)),
+        ("Bulletin officiel / Ministère", "https://www.education.gouv.fr/le-bulletin-officiel-de-l-education-nationale-de-la-jeunesse-et-des-sports", ("www.education.gouv.fr",)),
+    )
+    for source, url, domains in sources:
+        try:
+            links = read_links(url, domains)
+            if not links:
+                raise ValueError("Sommaire vide")
+            candidates = []
+            if source.startswith("DIEC"):
+                for link, title in links:
+                    if re.match(r"BA\s+n", title, re.I):
+                        candidates.append((link, title, "Sommaire officiel du bulletin académique. Ouvrir pour examiner les circulaires et notes de service."))
+            else:
+                for link, title in links:
+                    if re.match(r"Bulletin officiel n", title, re.I) and re.match(r"/bo/\d{4}/(?:Hebdo|Special)", urlsplit(link).path, re.I):
+                        candidates.append((link, title, "Sommaire officiel du BO. Ouvrir pour consulter les textes publiés."))
+                        for article, heading in read_links(link, domains):
+                            if relevant(source, article, heading, "") and article != link:
+                                candidates.append((article, heading, title))
+            if not candidates:
+                raise ValueError("Aucun bulletin reconnu")
+            with db:
+                for link, title, excerpt in candidates:
+                    count += db.execute("INSERT OR IGNORE INTO veille_eps(url,source,title,excerpt,discovered) VALUES(?,?,?,?,?)", (link, source, title[:300], excerpt, stamp)).rowcount
+        except (OSError, ValueError):
+            errors += 1
+    return count, errors
+
+
 def refresh(db):
     key = os.environ.get("HUB_TAVILY_API_KEY") or os.environ.get("TAVILY_API_KEY")
-    if not key:
-        raise ValueError("Clé de recherche Tavily absente de la configuration privée du serveur.")
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     # Une tentative par source et par jour (y compris les échecs).
     day = stamp[:10]
     month = day[:7]
-    count, errors, skipped = 0, 0, 0
+    count, errors = direct_bulletins(db, stamp)
+    skipped = 0
+    if not key:
+        return count, errors, len(SOURCES)
     for source, query, domains in SOURCES:
         with db:
             db.execute("BEGIN IMMEDIATE")
@@ -75,7 +163,7 @@ def refresh(db):
                     url = allowed_url(item.get("url", ""), domains)
                     title = str(item.get("title") or "").strip()[:300]
                     excerpt = str(item.get("content") or "").strip()[:1200]
-                    if not url or not title or not excerpt:
+                    if not url or not title or not excerpt or not relevant(source, url, title, excerpt):
                         continue
                     count += db.execute("INSERT OR IGNORE INTO veille_eps(url,source,title,excerpt,discovered) VALUES(?,?,?,?,?)",
                                         (url, source, title, excerpt, stamp)).rowcount
@@ -107,6 +195,7 @@ def page():
         return redirect(url_for("ipr.module_page", module="publications"), code=303)
     source = request.args.get("source", "")
     rows = g.db.execute("SELECT * FROM veille_eps WHERE hidden=0 AND (?='' OR source=?) ORDER BY discovered DESC, title LIMIT 200", (source, source)).fetchall()
+    rows = [r for r in rows if relevant(r["source"], r["url"], r["title"], r["excerpt"]) or (r["excerpt"].startswith("Sommaire officiel") and allowed_url(r["url"], next((d for s, _, d in SOURCES if s == r["source"]), ())))]
     status = g.db.execute("SELECT * FROM veille_eps_status ORDER BY source").fetchall()
     month = datetime.now(timezone.utc).strftime("%Y-%m")
     usage = g.db.execute("SELECT attempts FROM veille_eps_budget WHERE month=?", (month,)).fetchone()
